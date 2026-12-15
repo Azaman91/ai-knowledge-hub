@@ -1,0 +1,46 @@
+### Health check
+GET http://localhost:8080/health
+
+### Create document
+POST http://localhost:8080/documents
+Content-Type: application/json
+
+{
+    "title": "Go Backend",
+    "content": "Learning REST API"
+}
+
+### Create another document
+POST http://localhost:8080/documents
+Content-Type: application/json
+
+{
+    "title": "SQL",
+    "content": "Learning database"
+}
+
+### Get all documents
+GET http://localhost:8080/documents
+
+### Get document by ID
+GET http://localhost:8080/documents/e8b2d3c1-6937-423e-a12a-be33f6e8b6af
+
+### Delete document by ID
+DELETE http://localhost:8080/documents/6cafd23b-c6d2-4608-8a7a-63ba60187e6f
+
+### Update document by ID
+PUT http://localhost:8080/documents/e8b2d3c1-6937-423e-a12a-be33f6e8b6af
+Content-Type: application/json
+
+{
+    "title": "SQL Updated",
+    "content": "Learning database updated"
+}
+
+### Patch document by ID
+PATCH http://localhost:8080/documents/034f40bc-10d4-49fc-b1d3-fcde7e050230
+Content-Type: application/json
+
+{
+    "title": "SQL Patched"
+}

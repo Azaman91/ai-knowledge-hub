@@ -1,0 +1,17 @@
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: ai-knowledge-hub-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ai_knowledge_hub
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./migrations/001_create_documents.up.SQL:/docker-entrypoint-initdb.d/001_create_documents.sql:ro
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
