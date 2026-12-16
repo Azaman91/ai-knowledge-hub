@@ -4,22 +4,27 @@ import (
 	"ai-knowledge-hub/internal/document"
 	"context"
 	"encoding/json"
-	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
-	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelDebug,
+	}))
 
+	slog.SetDefault(logger)
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		j, err := json.Marshal(map[string]string{"status": "OK", "service": "ai-knowledge-hub"})
 		if err != nil {
+			logger.Error("Internal server error", "error", err)
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
@@ -30,43 +35,28 @@ func main() {
 
 	pool, err := ConnectionCheck()
 	if err != nil {
-		log.Fatal(err)
+		logger.Error("failed to connect to database", "error", err)
+		os.Exit(1)
 	}
 	defer pool.Close()
+	logger.Info("connected to database")
 
 	repo := document.NewPostgresRepository(pool)
 	service := document.NewService(repo)
-	handler := document.NewHandler(service)
+	handler := document.NewHandler(service, logger)
 
-	http.HandleFunc("/documents", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodPost:
-			handler.HandlerDocument(w, r)
-		case http.MethodGet:
-			handler.HandlerGetAllDocuments(w, r)
-		default:
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		}
-	})
+	mux.HandleFunc("POST /documents", handler.HandlerDocument)
+	mux.HandleFunc("GET /documents", handler.HandlerGetAllDocuments)
 
-	http.HandleFunc("/documents/{id}", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			handler.HandlerGetDocumentByID(w, r)
-		case http.MethodDelete:
-			handler.HandlerDeleteDocumentByID(w, r)
-		case http.MethodPut:
-			handler.HandlerUpdateDocumentByID(w, r)
-		case http.MethodPatch:
-			handler.HandlerPatchDocumentByID(w, r)
-		default:
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		}
-	})
+	mux.HandleFunc("GET /documents/{id}", handler.HandlerGetDocumentByID)
+	mux.HandleFunc("DELETE /documents/{id}", handler.HandlerDeleteDocumentByID)
+	mux.HandleFunc("PUT /documents/{id}", handler.HandlerUpdateDocumentByID)
+	mux.HandleFunc("PATCH /documents/{id}", handler.HandlerPatchDocumentByID)
 
-	fmt.Println("Starting server on :8080")
-	if err := http.ListenAndServe(":8080", nil); err != nil {
-		log.Fatal(err)
+	logger.Info("Starting server on :8080")
+	if err := http.ListenAndServe(":8080", loggingMiddleware(logger, mux)); err != nil {
+		logger.Error("Server stopped", "error", err)
+		os.Exit(1)
 	}
 }
 
@@ -84,4 +74,42 @@ func ConnectionCheck() (*pgxpool.Pool, error) {
 	}
 
 	return pool, nil
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusRecorder) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func loggingMiddleware(logger *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		recorder := &statusRecorder{
+			ResponseWriter: w,
+			status:         http.StatusOK,
+		}
+
+		next.ServeHTTP(recorder, r)
+
+		out := time.Since(start)
+
+		level := slog.LevelInfo
+		if recorder.status >= 500 {
+			level = slog.LevelError
+		} else if recorder.status >= 400 {
+			level = slog.LevelWarn
+		}
+
+		logger.Log(r.Context(), level, "http request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"duration", out,
+			"status", recorder.status,
+		)
+	})
 }

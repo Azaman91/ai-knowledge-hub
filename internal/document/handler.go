@@ -2,6 +2,7 @@ package document
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -15,6 +16,7 @@ type Document struct { // Document represents a document with an ID, title, and 
 
 type Handler struct { // Handler provides HTTP handlers for document-related operations.
 	service *Service
+	logger  *slog.Logger
 }
 
 type PatchDocumentRequest struct { // PatchDocumentRequest represents the request body for patching a document.
@@ -22,8 +24,8 @@ type PatchDocumentRequest struct { // PatchDocumentRequest represents the reques
 	Content *string `json:"content"`
 }
 
-func NewHandler(service *Service) *Handler {
-	return &Handler{service: service}
+func NewHandler(service *Service, log *slog.Logger) *Handler {
+	return &Handler{service: service, logger: log}
 }
 
 // HandlerDocument handles the HTTP request for creating a new document.
