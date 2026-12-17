@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -46,18 +48,52 @@ func main() {
 	handler := document.NewHandler(service, logger)
 
 	mux.HandleFunc("POST /documents", handler.HandlerDocument)
-	mux.HandleFunc("GET /documents", handler.HandlerGetAllDocuments)
 
+	mux.HandleFunc("GET /documents", handler.HandlerGetAllDocuments)
 	mux.HandleFunc("GET /documents/{id}", handler.HandlerGetDocumentByID)
-	mux.HandleFunc("DELETE /documents/{id}", handler.HandlerDeleteDocumentByID)
+
+	mux.HandleFunc("DELETE /documents/{id}", handler.HandlerGetDocumentByID)
+
 	mux.HandleFunc("PUT /documents/{id}", handler.HandlerUpdateDocumentByID)
+
 	mux.HandleFunc("PATCH /documents/{id}", handler.HandlerPatchDocumentByID)
 
+	server := &http.Server{Addr: ":8080", Handler: loggingMiddleware(logger, mux)}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	logger.Info("Starting server on :8080")
-	if err := http.ListenAndServe(":8080", loggingMiddleware(logger, mux)); err != nil {
-		logger.Error("Server stopped", "error", err)
-		os.Exit(1)
+
+	errCh := make(chan error, 1)
+
+	go func() { errCh <- server.ListenAndServe() }()
+	select {
+	case <-ctx.Done():
+		logger.Info("server stopping")
+
+		shutdownCtx, cancel := context.WithTimeout(
+			context.Background(),
+			10*time.Second,
+		)
+		defer cancel()
+
+		err := server.Shutdown(shutdownCtx)
+		if err != nil {
+			logger.Error("failed to shutdown server", "error", err)
+			if err := server.Close(); err != nil {
+				logger.Error("failed to close server connections", "error", err)
+			}
+		}
+	case err := <-errCh:
+		if err != nil && err != http.ErrServerClosed {
+			logger.Error("server shotdown", "error", err)
+			if err := server.Close(); err != nil {
+				logger.Error("failed to close server connections", "error", err)
+			}
+		}
 	}
+
 }
 
 func ConnectionCheck() (*pgxpool.Pool, error) {
